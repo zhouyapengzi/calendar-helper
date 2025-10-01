@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Booking Calendar - 2025</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 20px; background-color: #f9f9f9; }
+  h1 { text-align: center; }
+  .topbar {
+    text-align: center;
+    margin-bottom: 15px;
+  }
+  .topbar a {
+    cursor: pointer;
+    color: blue;
+    text-decoration: underline;
+  }
+  #loginBox {
+    text-align: center;
+    margin-bottom: 20px;
+    display: none;
+  }
+  .year-calendar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .month {
+    flex: 0 0 280px;
+    margin: 10px;
+    border: 1px solid #ccc;
+    background-color: white;
+    padding: 10px;
+    box-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+  }
+  .month-name {
+    text-align: center;
+    font-weight: bold;
+    margin-bottom: 5px;
+  }
+  .calendar {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+  }
+  .day {
+    padding: 10px;
+    text-align: center;
+    border: 1px solid #ddd;
+    cursor: pointer;
+    position: relative;
+    min-height: 30px;
+  }
+  .weekday {
+    background-color: #eee;
+    font-weight: bold;
+    cursor: default;
+  }
+  .empty {
+    background-color: transparent;
+    border: none;
+    cursor: default;
+  }
+  .booked {
+    background-color: #f08080;
+    color: white;
+    cursor: not-allowed;
+  }
+  .booked::after {
+    content: "";
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    background-color: white;
+    border-radius: 50%;
+  }
+  .day:hover:not(.booked):not(.empty):not(.weekday) {
+    background-color: #add8e6;
+  }
+</style>
+</head>
+<body>
+
+<h1>Booking Calendar - 2025</h1>
+
+<div class="topbar">
+  <span id="status">Viewing as guest</span> |
+  <a id="adminLoginLink">Admin Login</a>
+</div>
+
+<div id="loginBox">
+  <input type="email" id="email" placeholder="Email" />
+  <input type="password" id="password" placeholder="Password" />
+  <button id="loginBtn">Login</button>
+</div>
+
+<div id="year-calendar" class="year-calendar"></div>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database.js"></script>
+
+<script type="module">
+import { initializeApp } from "firebase/app";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-database.js";
+
+// ======== REPLACE WITH YOUR CONFIG ========
+// Import the functions you need from the SDKs you need
+
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyCY-LXUx4uju62NfX17LiCBcA5GJKN_X6U",
+  authDomain: "bookingstatus-58bd8.firebaseapp.com",
+  databaseURL: "https://bookingstatus-58bd8-default-rtdb.firebaseio.com",
+  projectId: "bookingstatus-58bd8",
+  storageBucket: "bookingstatus-58bd8.firebasestorage.app",
+  messagingSenderId: "924643755061",
+  appId: "1:924643755061:web:f6a58efe5556fc981e5d7c"
+};
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+
+const year = 2025;
+let bookedDays = new Set();
+let isAdmin = false;
+
+const monthNames = [
+  "January","February","March","April","May","June",
+  "July","August","September","October","November","December"
+];
+const weekdayNames = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+function renderYear() {
+  const yearCalendar = document.getElementById('year-calendar');
+  yearCalendar.innerHTML = '';
+
+  for (let month = 0; month < 12; month++) {
+    const mDiv = document.createElement('div');
+    mDiv.classList.add('month');
+
+    const nameDiv = document.createElement('div');
+    nameDiv.classList.add('month-name');
+    nameDiv.textContent = monthNames[month];
+    mDiv.appendChild(nameDiv);
+
+    const grid = document.createElement('div');
+    grid.classList.add('calendar');
+
+    // Weekday headers
+    weekdayNames.forEach(wd => {
+      const wdDiv = document.createElement('div');
+      wdDiv.classList.add('day', 'weekday');
+      wdDiv.textContent = wd;
+      grid.appendChild(wdDiv);
+    });
+
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month+1, 0).getDate();
+
+    // Empty cells before first day
+    for (let i = 0; i < firstDay; i++) {
+      const eDiv = document.createElement('div');
+      eDiv.classList.add('day', 'empty');
+      grid.appendChild(eDiv);
+    }
+
+    // Days
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dDiv = document.createElement('div');
+      dDiv.classList.add('day');
+      const date = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+      dDiv.textContent = day;
+
+      if (bookedDays.has(date)) {
+        dDiv.classList.add('booked');
+      }
+
+      dDiv.addEventListener('click', () => {
+        if (!isAdmin) return; // guests can't change
+        if (bookedDays.has(date)) {
+          bookedDays.delete(date);
+        } else {
+          bookedDays.add(date);
+        }
+        saveBookings();
+      });
+
+      grid.appendChild(dDiv);
+    }
+
+    mDiv.appendChild(grid);
+    yearCalendar.appendChild(mDiv);
+  }
+}
+
+function saveBookings() {
+  set(ref(db, 'bookedDays'), Array.from(bookedDays));
+}
+
+
+// Listen for DB changes (guests and admin)
+onValue(ref(db, 'bookedDays'), (snapshot) => {
+  const data = snapshot.val();
+  bookedDays = new Set(data || []);  // Always render even if not logged in
+  renderYear();
+});
+
+// Admin link logic
+document.getElementById('adminLoginLink').addEventListener('click', () => {
+  if (isAdmin) {
+    signOut(auth);
+  } else {
+    document.getElementById('loginBox').style.display = 'block';
+  }
+});
+
+// Login button
+document.getElementById('loginBtn').addEventListener('click', () => {
+  const email = document.getElementById('email').value;
+  const pass = document.getElementById('password').value;
+  signInWithEmailAndPassword(auth, email, pass)
+    .then(() => {
+      document.getElementById('loginBox').style.display = 'none';
+    })
+    .catch(err => alert(err.message));
+});
+
+// Auth state change
+onAuthStateChanged(auth, user => {
+  if (user) {
+    isAdmin = true;
+    document.getElementById('status').textContent = "Logged in as admin";
+    document.getElementById('adminLoginLink').textContent = "Logout";
+  } else {
+    isAdmin = false;
+    document.getElementById('status').textContent = "Viewing as guest";
+    document.getElementById('adminLoginLink').textContent = "Admin Login";
+    document.getElementById('loginBox').style.display = 'none';
+  }
+});
+</script>
+
+</body>
+</html>
